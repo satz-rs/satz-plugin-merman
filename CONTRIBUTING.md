@@ -1,0 +1,59 @@
+# Contributing
+
+Run these commands from the repository root with Rustup and cargo-nextest.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo fmt --all --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --target wasm32-unknown-unknown --lib -- -D warnings
+cargo nextest run --locked --lib
+cargo build --locked --release --target wasm32-unknown-unknown
+```
+
+CI runs `cargo llvm-cov nextest --locked --lib --fail-under-lines 80`.
+See [the installation instructions](README.md#installation) to try your build on a site.
+
+## Submit a change
+
+Use a Conventional Commit subject such as `fix(build): include all required resources`.
+Run `git config core.hooksPath .githooks` to enable the local subject check.
+The [hook](.githooks/commit-msg) lists the accepted types. Sign off with
+`git commit -s` to certify the [Developer Certificate of Origin](https://developercertificate.org/).
+Use `-S` to sign with your configured key.
+
+See the [code of conduct](CODE_OF_CONDUCT.md), [accessibility guidance](ACCESSIBILITY.md),
+and the [security policy](SECURITY.md).
+
+## Prepare a release
+
+Each push to `master` runs [Release PR](.github/workflows/release-pr.yml).
+When changes qualify for a release, release-plz opens or updates the release
+pull request. To retry, choose **Actions → Release PR → Run workflow** and
+select `master`.
+
+The GitHub App needs write access to contents and pull requests in this
+repository. Set `APP_ID` to its client ID and `APP_PRIVATE_KEY` to its private key in Actions secrets.
+
+Review the version, changelog, dependency changes and test results before
+merging the release pull request. Merging it starts [Release](.github/workflows/release.yml),
+which creates a tag and a draft GitHub release. The tag starts
+[Release artifacts](.github/workflows/artifacts.yml). It packages the Wasm
+archive, records GitHub build provenance, signs the archive with Cosign and
+verifies the uploaded files before making the draft public. GitHub Releases
+ships `satz-plugin-merman.tar.gz` and its `.sigstore.json` signature bundle.
+
+To retry, run **Release artifacts** on the existing tag. If an uploaded file
+differs from the rebuild, investigate the mismatch. Never replace a released
+archive under the same version.
+
+## Registry review
+
+Pin the expected repository and workflow in the registry policy. Follow the
+[release verification steps](README.md#verify-a-release) using the reviewed
+commit. Check the embedded plugin name, version and supported host range
+before adding the Wasm URL and SHA-256 digest to the catalogue.
+
+Reject digest changes for any previously accepted version. Keep the signature
+and provenance as review evidence. The installer checks the downloaded bytes
+against the catalogue, so users must trust the configured catalogue.

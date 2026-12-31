@@ -1,0 +1,69 @@
+[package]
+name = "satz-plugin-merman"
+version = "0.1.0"
+edition = "2024"
+repository = "https://github.com/satz-rs/satz-plugin-merman"
+description = "Render Mermaid diagrams as SVG or PNG in Satz."
+publish = false
+license = "MIT OR Apache-2.0"
+
+# A standalone guest crate, built only with
+# `cargo build --release --target wasm32-unknown-unknown`. The `core` and
+# `validate` modules also compile for the host so they have host unit tests.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Already in the Wasm tree through Merman; digests the returned image.
+sha2 = "0.11.1"
+satz-wit = "0.2"
+# The guest checks its own output (src/validate). Streaming XML reader with no
+# DTD processing or entity expansion; cssparser tokenizes CSS escapes correctly.
+quick-xml = "=0.42.0"
+cssparser = "=0.37.0"
+# Encodes the PNG the guest returns and decodes it again to check it.
+png = "=0.18.1"
+
+# Rendering code exists only in the Wasm build; the host build of this crate
+# is the `core` and `validate` modules (see src/lib.rs).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Kept off: png, pdf, jpeg, native-fonts, system-fonts,
+# experimental-system-font-query, system-clock, system-random,
+# system-timezone, system-timing, math.
+merman = { version = "=0.10.0-alpha.1", default-features = false, features = ["svg", "all-diagrams", "layout-cytoscape", "layout-elk"] }
+# Fonts are loaded from the supplied resource bytes only: no system-fonts,
+# memmap-fonts or raster-images features.
+usvg = { version = "=0.47.0", default-features = false, features = ["text"] }
+resvg = { version = "=0.47.0", default-features = false, features = ["text"] }
+tiny-skia = { version = "=0.12.0", default-features = false, features = ["std", "simd", "png-format"] }
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+
+# Optimize pixel processing and PNG compression for throughput while keeping
+# the rest of the guest optimized for module size. No runtime work quota.
+[profile.release.package.tiny-skia]
+opt-level = 3
+[profile.release.package.tiny-skia-path]
+opt-level = 3
+[profile.release.package.resvg]
+opt-level = 3
+[profile.release.package.usvg]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.fdeflate]
+opt-level = 3
+
+[build-dependencies]
+satz-wit = { version = "0.2", default-features = false, features = ["build"] }
+
+[lints.clippy]
+unwrap_used = "deny"
