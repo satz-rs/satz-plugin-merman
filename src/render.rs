@@ -17,7 +17,7 @@ use merman::{
     MermaidEngine, OperationControl, ParseOptions, RenderError, RenderOutput, RenderRequest,
     Renderer, SourcePresentationConfig, SvgEnvironment, SvgRequest,
 };
-use ttf_parser::Face;
+use skrifa::Font;
 
 use crate::core::{self, FONT_BOLD, FONT_REGULAR, INPUT, Settings, UNSUPPORTED_FAMILY};
 
@@ -121,8 +121,8 @@ fn rasterize(
     svg: &str,
     viewport: Option<(f64, f64)>,
     settings: &Settings,
-    regular: &[u8],
-    bold: &[u8],
+    regular: FontBytes,
+    bold: FontBytes,
 ) -> Result<Vec<u8>, GuestError> {
     if svg.contains("<foreignObject") {
         return Err((
@@ -136,8 +136,8 @@ fn rasterize(
     ))?;
     let (width, height) = core::png_size(view_w, view_h, settings.scale).map_err(|e| (INPUT, e))?;
     let mut fonts = usvg::fontdb::Database::new();
-    fonts.load_font_data(regular.to_vec());
-    fonts.load_font_data(bold.to_vec());
+    fonts.load_font_source(usvg::fontdb::Source::Binary(regular));
+    fonts.load_font_source(usvg::fontdb::Source::Binary(bold));
     for set in [
         usvg::fontdb::Database::set_serif_family,
         usvg::fontdb::Database::set_sans_serif_family,
@@ -150,11 +150,6 @@ fn rasterize(
     let mut options = usvg::Options {
         resources_dir: None,
         font_family: "Noto Sans".into(),
-        fontdb: Arc::new(fonts),
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
-        },
         ..Default::default()
     };
     if viewport.is_some() {
@@ -163,7 +158,14 @@ fn rasterize(
             "Info viewport is not representable by the rasterizer".into(),
         ))?;
     }
-    let tree = usvg::Tree::from_str(svg, &options)
+    let resolvers = usvg::Resolvers {
+        font: &usvg::FontdbResolver::new(move || fonts),
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _, _| None),
+            resolve_string: Box::new(|_, _, _| None),
+        },
+    };
+    let tree = usvg::Tree::from_str(svg, &options, &resolvers)
         .map_err(|e| (INPUT, format!("SVG cannot be rasterized: {e}")))?;
     let mut pixmap = tiny_skia::Pixmap::new(width, height)
         .ok_or((INPUT, format!("cannot allocate a {width}x{height} image")))?;
@@ -202,25 +204,34 @@ fn encode_png(pixmap: &tiny_skia::Pixmap) -> Result<Vec<u8>, png::EncodingError>
 /// Merman's `TextMeasurer` over the supplied fonts only: glyph advances
 /// from the font tables, no shaping, no system fonts.
 struct FontMeasurer {
-    regular: Face<'static>,
-    bold: Face<'static>,
+    regular: Font,
+    bold: Font,
 }
 
+// Share the two buffers supplied by the host between measurement and rasterization.
+type FontBytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
+
 impl FontMeasurer {
-    fn new(regular: &[u8], bold: &[u8]) -> Result<FontMeasurer, GuestError> {
-        // The instance serves one call, so the leaked copies live exactly as long as it.
-        let parse = |bytes: &[u8], path: &str| {
-            let bytes: &'static [u8] = Box::leak(bytes.to_vec().into_boxed_slice());
-            Face::parse(bytes, 0)
-                .map_err(|e| (INPUT, format!("font resource {path} does not parse: {e}")))
+    fn new(regular: &FontBytes, bold: &FontBytes) -> Result<Self, GuestError> {
+        let parse = |bytes: &FontBytes, path: &str| {
+            Font::new(Arc::clone(bytes), 0)
+                .filter(|f| f.metrics().h_line().is_some() && f.charmap().has_unicode())
+                .ok_or_else(|| {
+                    (
+                        INPUT,
+                        format!(
+                            "font resource {path} lacks usable font metrics or Unicode mappings"
+                        ),
+                    )
+                })
         };
-        Ok(FontMeasurer {
+        Ok(Self {
             regular: parse(regular, FONT_REGULAR)?,
             bold: parse(bold, FONT_BOLD)?,
         })
     }
 
-    fn face(&self, style: &TextStyle) -> &Face<'static> {
+    fn face(&self, style: &TextStyle) -> &Font {
         if core::is_bold(style.font_weight.as_deref()) {
             &self.bold
         } else {
@@ -230,33 +241,35 @@ impl FontMeasurer {
 
     fn line_width(&self, line: &str, style: &TextStyle) -> f64 {
         let face = self.face(style);
-        let fallback = face
-            .glyph_index('?')
-            .and_then(|g| face.glyph_hor_advance(g))
-            .unwrap_or(0);
-        let units: u64 = line
+        let map = face.charmap();
+        let metrics = face.glyph_metrics();
+        let fallback = map.map_unicode('?');
+        let units: f64 = line
             .chars()
-            .map(|c| {
-                let advance = face.glyph_index(c).and_then(|g| face.glyph_hor_advance(g));
-                u64::from(advance.unwrap_or(fallback))
-            })
+            .filter_map(|ch| map.map_unicode(ch).or(fallback))
+            .map(|glyph| f64::from(metrics.h_advance(glyph)))
             .sum();
-        units as f64 * style.font_size / f64::from(face.units_per_em())
+        units * style.font_size / f64::from(face.units_per_em())
     }
 
     fn line_height(&self, style: &TextStyle) -> f64 {
         let face = self.face(style);
-        let units =
-            i32::from(face.ascender()) - i32::from(face.descender()) + i32::from(face.line_gap());
-        f64::from(units) * style.font_size / f64::from(face.units_per_em())
+        let line = face
+            .metrics()
+            .h_line()
+            .expect("checked when the font was loaded");
+        let units = line.ascender - line.descender + line.line_gap;
+        units.to_f64() * style.font_size / f64::from(face.units_per_em())
     }
 
-    fn metrics(&self, lines: &[String], style: &TextStyle) -> TextMetrics {
-        let width = lines
-            .iter()
-            .map(|l| self.line_width(l, style))
-            .fold(0.0, f64::max);
-        let count = lines.len().max(1);
+    fn metrics<'a>(&self, lines: impl Iterator<Item = &'a str>, style: &TextStyle) -> TextMetrics {
+        let mut width = 0.0_f64;
+        let mut count = 0;
+        for line in lines {
+            width = width.max(self.line_width(line, style));
+            count += 1;
+        }
+        let count = count.max(1);
         TextMetrics {
             width,
             height: self.line_height(style) * count as f64,
@@ -267,8 +280,7 @@ impl FontMeasurer {
 
 impl TextMeasurer for FontMeasurer {
     fn measure(&self, text: &str, style: &TextStyle) -> TextMetrics {
-        let lines: Vec<String> = text.split('\n').map(str::to_string).collect();
-        self.metrics(&lines, style)
+        self.metrics(text.split('\n'), style)
     }
 
     fn measure_wrapped(
@@ -282,7 +294,7 @@ impl TextMeasurer for FontMeasurer {
             return self.measure(text, style);
         };
         let lines = core::wrap_words(text, max_width, |line| self.line_width(line, style));
-        self.metrics(&lines, style)
+        self.metrics(lines.iter().map(String::as_str), style)
     }
 }
 
@@ -294,11 +306,13 @@ pub fn render(
     source: &str,
     format: Option<&str>,
     settings: &Settings,
-    resources: &[(String, Vec<u8>)],
+    resources: Vec<(String, Vec<u8>)>,
 ) -> Result<(String, Vec<u8>), GuestError> {
     let format = format.unwrap_or(&settings.format);
     let (regular, bold) = core::fonts(resources).map_err(|e| (INPUT, e))?;
-    let measurer = FontMeasurer::new(regular, bold)?;
+    let regular: FontBytes = Arc::new(regular);
+    let bold: FontBytes = Arc::new(bold);
+    let measurer = FontMeasurer::new(&regular, &bold)?;
 
     let (svg, viewport) = render_svg(source, settings, measurer, format == "png")?;
 
