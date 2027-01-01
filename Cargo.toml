@@ -37,10 +37,10 @@ png = "=0.18.1"
 merman = { version = "=0.10.0-alpha.1", default-features = false, features = ["svg", "all-diagrams", "layout-cytoscape", "layout-elk"] }
 # Fonts are loaded from the supplied resource bytes only: no system-fonts,
 # memmap-fonts or raster-images features.
-usvg = { version = "=0.47.0", default-features = false, features = ["text"] }
-resvg = { version = "=0.47.0", default-features = false, features = ["text"] }
+usvg = { version = "=0.51.0", default-features = false, features = ["fontdb"] }
+resvg = { version = "=0.51.0", default-features = false, features = ["fontdb"] }
 tiny-skia = { version = "=0.12.0", default-features = false, features = ["std", "simd", "png-format"] }
-ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
+skrifa = { version = "0.50.0", default-features = false, features = ["std"] }
 
 [profile.release]
 opt-level = "s"

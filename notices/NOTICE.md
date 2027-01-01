@@ -28,7 +28,7 @@ Eclipse ELK sources licensed under the Eclipse Public License 2.0
 
 ## Rasterizer
 
-`usvg` 0.47.0, `resvg` 0.47.0, `tiny-skia` 0.12.0 and their dependencies
+`usvg` 0.51.0, `resvg` 0.51.0, `skrifa` 0.50.0, `tiny-skia` 0.12.0 and their dependencies
 (Apache-2.0 OR MIT, BSD-3-Clause for tiny-skia), used for PNG output with
 fonts loaded only from the supplied resources.
 

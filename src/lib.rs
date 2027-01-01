@@ -52,7 +52,7 @@ impl Merman {
             &code_block.source,
             code_block.format.as_deref(),
             &settings,
-            &resources,
+            resources,
         )
         .map_err(|(code, message)| PluginError::Coded(code, message))?;
         let format = match format.as_str() {
