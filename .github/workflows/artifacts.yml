@@ -41,7 +41,10 @@ jobs:
           mkdir -p "$root/notices" "$root/package/resources/fonts"
           cargo fetch --locked
           cargo build --locked --release --target wasm32-unknown-unknown
-          cargo about generate --frozen --fail --format json | jq -erf notices.jq > "$root/notices/THIRD-PARTY.txt"
+          report="$root/notices/THIRD-PARTY.txt"
+          cargo about generate --frozen --fail about.hbs -o "$report"
+          grep -q '^merman-elk-layered ' "$report"
+          if grep -F '<copyright holders>' "$report"; then exit 1; fi
           cp LICENSE-MIT LICENSE-APACHE Cargo.lock "$root/"
           cp target/wasm32-unknown-unknown/release/satz_plugin_merman.wasm "$root/package/plugin.wasm"
           cp resources/NotoSans-{Bold,Regular}.ttf "$root/package/resources/fonts/"

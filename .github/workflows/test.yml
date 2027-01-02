@@ -21,8 +21,11 @@ jobs:
       - run: cargo fetch --locked
       - run: cargo build --locked --release --target wasm32-unknown-unknown
       - name: Check release notices
-        shell: bash
-        run: cargo about generate --frozen --fail --format json | jq -erf notices.jq > /dev/null
+        run: |
+          report="$RUNNER_TEMP/THIRD-PARTY.txt"
+          cargo about generate --frozen --fail about.hbs -o "$report"
+          grep -q '^merman-elk-layered ' "$report"
+          if grep -F '<copyright holders>' "$report"; then exit 1; fi
       - run: cargo llvm-cov nextest --locked --lib --fail-under-lines 80
       - run: cargo llvm-cov report --lcov --output-path lcov.info
       - name: Upload coverage to Codecov

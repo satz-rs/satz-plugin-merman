@@ -46,13 +46,13 @@ the project licences, `Cargo.lock` and the following notices alongside
 `package/`. The release workflow generates these files automatically.
 
 ```bash
-set -eo pipefail
+set -e
 cargo install cargo-about --locked --version 0.9.3
 cargo fetch --locked
 mkdir -p target/notices
 cp LICENSE-MIT LICENSE-APACHE Cargo.lock target/
 cp ELK.md resources/{OFL.txt,PROVENANCE.md} target/notices/
-cargo about generate --frozen --fail --format json | jq -erf notices.jq > target/notices/THIRD-PARTY.txt
+cargo about generate --frozen --fail about.hbs -o target/notices/THIRD-PARTY.txt
 ```
 
 [Cargo About](https://github.com/EmbarkStudios/cargo-about) reads the locked

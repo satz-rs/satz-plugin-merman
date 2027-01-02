@@ -1,4 +1,6 @@
 targets = ["wasm32-unknown-unknown"]
+# The plugin ships its own MIT and Apache licences at the archive root.
+private = { ignore = true }
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
 accepted = ["Apache-2.0", "MIT", "Unicode-3.0", "Zlib", "MPL-2.0", "EPL-2.0", "BSD-2-Clause", "BSD-3-Clause"]
