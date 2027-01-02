@@ -1,13 +1,13 @@
 //! Pure helpers shared by the Wasm entry point and host unit tests.
 
-/// Declared resource path of the regular font (see `build.rs`).
-pub const FONT_REGULAR: &str = "fonts/NotoSans-Regular.ttf";
-/// Declared resource path of the bold font (see `build.rs`).
-pub const FONT_BOLD: &str = "fonts/NotoSans-Bold.ttf";
-
 use satz_wit::{PluginError, bindings::Metadata};
 use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::{Value, json};
+
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) static REGULAR: &[u8] = include_bytes!("../resources/NotoSans-Regular.ttf");
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) static BOLD: &[u8] = include_bytes!("../resources/NotoSans-Bold.ttf");
 
 /// Guest diagnostic codes.
 pub const INPUT: &str = "input";
@@ -232,18 +232,6 @@ pub fn view_box(svg: &str) -> Option<(f64, f64)> {
     }
 }
 
-/// The two font resources, or an error naming the missing one.
-pub fn fonts(mut resources: Vec<(String, Vec<u8>)>) -> Result<(Vec<u8>, Vec<u8>), String> {
-    let mut take = |path: &str| {
-        resources
-            .iter_mut()
-            .find(|(p, _)| p == path)
-            .map(|(_, bytes)| std::mem::take(bytes))
-            .ok_or_else(|| format!("font resource {path} was not supplied"))
-    };
-    Ok((take(FONT_REGULAR)?, take(FONT_BOLD)?))
-}
-
 /// True for CSS weights that select the bold face.
 pub fn is_bold(weight: Option<&str>) -> bool {
     match weight.map(str::trim) {
@@ -282,19 +270,13 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn font_paths_are_the_declared_resources() {
+    fn rendering_requests_settings_without_external_resources() {
         let meta: Value = serde_json::from_slice(&crate::SATZ_PLUGIN).expect("decode JSON");
-        let declared: Vec<&str> = meta["resources"]
-            .as_array()
-            .expect("expected array")
-            .iter()
-            .map(|r| r["path"].as_str().expect("expected string"))
-            .collect();
-        assert_eq!(declared, [FONT_REGULAR, FONT_BOLD]);
+        assert_eq!(meta["resources"], json!([]));
         assert_eq!(
             meta["bindings"],
             json!({"compose-code-block":{
-                "operation":"render_diagram","claims":["mermaid"],"settings":true,"resources":true
+                "operation":"render_diagram","claims":["mermaid"],"settings":true
             }})
         );
     }
@@ -426,27 +408,32 @@ mod tests {
     }
 
     #[test]
-    fn fonts_are_moved_into_their_roles_regardless_of_grant_order() {
-        let regular = vec![1, 2];
-        let bold = vec![3, 4];
-        let addresses = (regular.as_ptr(), bold.as_ptr());
-        let (body, heading) = fonts(vec![
-            (FONT_BOLD.to_owned(), bold),
-            (FONT_REGULAR.to_owned(), regular),
-        ])
-        .expect("both fonts");
-        assert_eq!((body.as_ptr(), heading.as_ptr()), addresses);
-        assert_eq!(body, [1, 2]);
-        assert_eq!(heading, [3, 4]);
+    fn embedded_fonts_match_the_recorded_digests() {
+        use sha2::{Digest, Sha256};
+        use std::fmt::Write;
+
+        let provenance = include_str!("../resources/PROVENANCE.md");
+        for (name, bytes) in [
+            ("NotoSans-Regular.ttf", super::REGULAR),
+            ("NotoSans-Bold.ttf", super::BOLD),
+        ] {
+            let mut hash = String::with_capacity(64);
+            for byte in Sha256::digest(bytes) {
+                write!(hash, "{byte:02x}").expect("write to string");
+            }
+            assert!(
+                provenance
+                    .lines()
+                    .any(|line| line.contains(name) && line.contains(&hash)),
+                "{name}"
+            );
+        }
     }
 
     #[test]
-    fn fonts_must_both_be_supplied() {
-        let font = |path: &str| (path.to_string(), vec![1, 2, 3]);
-        assert!(fonts(vec![font(FONT_REGULAR), font(FONT_BOLD)]).is_ok());
-        let err = fonts(vec![font(FONT_REGULAR)]).expect_err("invalid input must be rejected");
-        assert!(err.contains(FONT_BOLD), "{err}");
-        let err = fonts(vec![font(FONT_BOLD)]).expect_err("invalid input must be rejected");
-        assert!(err.contains(FONT_REGULAR), "{err}");
+    fn notices_include_the_font_licence_and_attribution() {
+        let notices = include_str!(concat!(env!("OUT_DIR"), "/notices.txt"));
+        assert!(notices.contains(include_str!("../resources/OFL.txt")));
+        assert!(notices.contains(include_str!("../ELK.md")));
     }
 }

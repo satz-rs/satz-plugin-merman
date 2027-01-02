@@ -10,7 +10,7 @@ permissions:
 concurrency: artifacts-${{ github.ref }}
 
 env:
-  MODULE: satz-plugin-merman.tar.gz
+  MODULE: satz-plugin-merman.wasm
 
 defaults:
   run:
@@ -34,22 +34,14 @@ jobs:
       - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd
         with:
           tool: cargo-about@0.9.3
-      - name: Compile the plugin and package its notices
+      - name: Build the standalone module with notices
         run: |
           rustup target add wasm32-unknown-unknown
-          root=delivery/satz-plugin-merman
-          mkdir -p "$root/notices" "$root/package/resources/fonts"
           cargo fetch --locked
+          export SATZ_DEPENDENCY_NOTICES="$RUNNER_TEMP/THIRD-PARTY.txt"
+          cargo about generate --frozen --fail about.hbs -o "$SATZ_DEPENDENCY_NOTICES"
           cargo build --locked --release --target wasm32-unknown-unknown
-          report="$root/notices/THIRD-PARTY.txt"
-          cargo about generate --frozen --fail about.hbs -o "$report"
-          grep -q '^merman-elk-layered ' "$report"
-          if grep -F '<copyright holders>' "$report"; then exit 1; fi
-          cp LICENSE-MIT LICENSE-APACHE Cargo.lock "$root/"
-          cp target/wasm32-unknown-unknown/release/satz_plugin_merman.wasm "$root/package/plugin.wasm"
-          cp resources/NotoSans-{Bold,Regular}.ttf "$root/package/resources/fonts/"
-          cp ELK.md resources/{OFL.txt,PROVENANCE.md} "$root/notices/"
-          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C delivery -cf - satz-plugin-merman | gzip -n > "$MODULE"
+          cp target/wasm32-unknown-unknown/release/satz_plugin_merman.wasm "$MODULE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ env.MODULE }}
