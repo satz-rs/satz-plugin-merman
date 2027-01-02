@@ -16,9 +16,16 @@ jobs:
           persist-credentials: false
       - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd
         with:
-          tool: cargo-nextest,cargo-llvm-cov
+          tool: cargo-nextest,cargo-llvm-cov,cargo-about@0.9.3
       - run: rustup target add wasm32-unknown-unknown
+      - run: cargo fetch --locked
       - run: cargo build --locked --release --target wasm32-unknown-unknown
+      - name: Check release notices
+        run: |
+          report="$RUNNER_TEMP/THIRD-PARTY.txt"
+          cargo about generate --frozen --fail about.hbs -o "$report"
+          grep -q '^merman-elk-layered ' "$report"
+          if grep -F '<copyright holders>' "$report"; then exit 1; fi
       - run: cargo llvm-cov nextest --locked --lib --fail-under-lines 80
       - run: cargo llvm-cov report --lcov --output-path lcov.info
       - name: Upload coverage to Codecov
