@@ -10,7 +10,7 @@ permissions:
 concurrency: artifacts-${{ github.ref }}
 
 env:
-  MODULE: satz-plugin-merman.wasm
+  MODULE: satz-plugin-merman.wasm.gz
 
 defaults:
   run:
@@ -41,11 +41,15 @@ jobs:
           export SATZ_DEPENDENCY_NOTICES="$RUNNER_TEMP/THIRD-PARTY.txt"
           cargo about generate --frozen --fail about.hbs -o "$SATZ_DEPENDENCY_NOTICES"
           cargo build --locked --release --target wasm32-unknown-unknown
-          cp target/wasm32-unknown-unknown/release/satz_plugin_merman.wasm "$MODULE"
+          wasm="${MODULE%.gz}"
+          source="target/wasm32-unknown-unknown/release/${wasm//-/_}"
+          gzip -n -6 -c "$source" > "$MODULE"
+          gzip -dc "$MODULE" | cmp - "$source"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ env.MODULE }}
           path: ${{ env.MODULE }}
+          compression-level: 0
           retention-days: 1
           if-no-files-found: error
 
@@ -87,7 +91,7 @@ jobs:
         with:
           subject-path: ${{ env.MODULE }}
           create-storage-record: false
-      - name: Sign the module and verify the signature
+      - name: Sign the compressed module and verify the signature
         run: |
           if [[ -f "existing/$MODULE.sigstore.json" ]]; then
             cp "existing/$MODULE.sigstore.json" .
