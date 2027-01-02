@@ -1,26 +1,27 @@
 # Mermaid diagrams for Satz
 
 Render Mermaid code blocks as SVG or PNG during a site build. Merman runs
-inside the Wasm sandbox without a diagram server. The package supplies
-Noto Sans Regular and Bold so rendering does not depend on installed fonts.
+inside the Wasm sandbox without a diagram server. The module embeds Noto Sans
+Regular and Bold for SVG text measurement and PNG rendering.
 
 ## Installation
 
-[Verify a release](#verify-a-release) and extract it. Keep the two font files
-beside the module under `package/resources/fonts/`. From your site root, run
+[Verify a release](#verify-a-release) or [build locally](#build-locally).
+Both set `MODULE` to the standalone Wasm file. From your site root, run
 
 ```sh
-satz plugins install --local "$PWD/satz-plugin-merman/package"
+satz plugins install --local "$MODULE"
 ```
 
-Append this table to `satz.toml`, using the installed version.
+Append this table to `satz.toml`. Replace `VERSION` with the version printed
+by the installer.
 
 ```toml
 [[plugins]]
 tag = "installed_source"
 [plugins.value.key]
 tag = "local"
-value = { name = "satz-plugin-merman", version = "0.1.0" }
+value = { name = "satz-plugin-merman", version = "VERSION" }
 [plugins.value.settings]
 format = "svg"
 ```
@@ -33,45 +34,58 @@ defaults to 1. Set `background` to `"transparent"` or a hex colour such as
 
 ## Build locally
 
+For a local build, run these commands from the repository root. Copy the
+module before installing because Cargo can hard-link its build output.
+
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo build --locked --release --target wasm32-unknown-unknown
-mkdir -p target/package/resources/fonts
-cp target/wasm32-unknown-unknown/release/satz_plugin_merman.wasm target/package/plugin.wasm
-cp resources/NotoSans-*.ttf target/package/resources/fonts/
+mkdir -p target
+export MODULE="$PWD/target/satz-plugin-merman.wasm"
+cp "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/satz_plugin_merman.wasm" "$MODULE"
 ```
 
-Install `target/package` for local use. To redistribute the build, include
-the project licences, `Cargo.lock` and the following notices alongside
-`package/`. The release workflow generates these files automatically.
+For redistribution, run these commands **before** the build above. The
+release workflow does this automatically.
 
 ```bash
 set -e
 cargo install cargo-about --locked --version 0.9.3
 cargo fetch --locked
-mkdir -p target/notices
-cp LICENSE-MIT LICENSE-APACHE Cargo.lock target/
-cp ELK.md resources/{OFL.txt,PROVENANCE.md} target/notices/
-cargo about generate --frozen --fail about.hbs -o target/notices/THIRD-PARTY.txt
+mkdir -p target
+export SATZ_DEPENDENCY_NOTICES="$PWD/target/THIRD-PARTY.txt"
+cargo about generate --frozen --fail about.hbs -o "$SATZ_DEPENDENCY_NOTICES"
 ```
 
-[Cargo About](https://github.com/EmbarkStudios/cargo-about) reads the locked
-Wasm dependency graph using [about.toml](about.toml). The report excludes
-build and test dependencies. [ELK source attribution](ELK.md), the
-[font licence](resources/OFL.txt) and [font provenance](resources/PROVENANCE.md)
-travel with the report.
+## Read the notices
+
+The `satz.notices` custom section contains the project licences,
+[ELK attribution](ELK.md), [font licence](resources/OFL.txt) and
+[font provenance](resources/PROVENANCE.md). Release builds also include
+the [Cargo About](https://github.com/EmbarkStudios/cargo-about) report for
+the locked Wasm dependencies. To read it without running the module, use LLVM.
+
+```sh
+rustup component add llvm-tools-preview
+host=$(rustc -vV | sed -n 's/^host: //p')
+objcopy="$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-objcopy"
+"$objcopy" --dump-section satz.notices=notices.txt "$MODULE" - > /dev/null
+less notices.txt
+```
 
 ## Verify a release
 
 Use GitHub CLI and Cosign in an empty directory. Set `TAG` to the release tag
 and `COMMIT` to the full commit ID you reviewed. Stop if either check fails.
+For the earlier v0.1.0 archive, follow the
+[v0.1.0 instructions](https://github.com/satz-rs/satz-plugin-merman/blob/v0.1.0/README.md).
 
 ```sh
 set -eu
 : "${TAG:?Set the reviewed release tag}" "${COMMIT:?Set the reviewed commit ID}"
 repo=satz-rs/satz-plugin-merman
 workflow="$repo/.github/workflows/artifacts.yml"
-file=satz-plugin-merman.tar.gz
+file=satz-plugin-merman.wasm
 gh release download "$TAG" --repo "$repo" -p "$file" -p "$file.sigstore.json"
 cosign verify-blob --bundle "$file.sigstore.json" \
   --certificate-identity "https://github.com/$workflow@refs/tags/$TAG" \
@@ -80,7 +94,7 @@ gh attestation verify "$file" --repo "$repo" \
   --signer-workflow "$workflow" --source-ref "refs/tags/$TAG" \
   --source-digest "$COMMIT" --deny-self-hosted-runners
 sha256sum "$file"
-tar -xzf "$file"
+export MODULE="$PWD/$file"
 ```
 
 ## Project

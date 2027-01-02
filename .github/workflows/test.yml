@@ -19,13 +19,19 @@ jobs:
           tool: cargo-nextest,cargo-llvm-cov,cargo-about@0.9.3
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo fetch --locked
-      - run: cargo build --locked --release --target wasm32-unknown-unknown
-      - name: Check release notices
+      - name: Build and verify embedded notices
         run: |
-          report="$RUNNER_TEMP/THIRD-PARTY.txt"
-          cargo about generate --frozen --fail about.hbs -o "$report"
-          grep -q '^merman-elk-layered ' "$report"
-          if grep -F '<copyright holders>' "$report"; then exit 1; fi
+          export SATZ_DEPENDENCY_NOTICES="$RUNNER_TEMP/THIRD-PARTY.txt"
+          cargo about generate --frozen --fail about.hbs -o "$SATZ_DEPENDENCY_NOTICES"
+          cargo build --locked --release --target wasm32-unknown-unknown
+          rustup component add llvm-tools-preview
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          objcopy="$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-objcopy"
+          "$objcopy" --dump-section "satz.notices=$RUNNER_TEMP/notices.txt" --remove-section satz.notices \
+            target/wasm32-unknown-unknown/release/satz_plugin_merman.wasm "$RUNNER_TEMP/stripped.wasm"
+          cmp -n "$(wc -c < resources/OFL.txt)" resources/OFL.txt "$RUNNER_TEMP/notices.txt"
+          grep -q '^merman-elk-layered ' "$RUNNER_TEMP/notices.txt"
+          if grep -aFq 'merman-elk-layered ' "$RUNNER_TEMP/stripped.wasm"; then exit 1; fi
       - run: cargo llvm-cov nextest --locked --lib --fail-under-lines 80
       - run: cargo llvm-cov report --lcov --output-path lcov.info
       - name: Upload coverage to Codecov

@@ -1,8 +1,7 @@
 # Font provenance
 
-The guest's only fonts. They reach the guest as declared module resources
-(`fonts/NotoSans-Regular.ttf`, `fonts/NotoSans-Bold.ttf` in `build.rs`);
-the guest never reads system fonts.
+The WebAssembly module embeds both fonts. SVG text measurement and PNG
+rasterization use the same bytes. The module never reads system fonts.
 
 | Item | Value |
 |---|---|

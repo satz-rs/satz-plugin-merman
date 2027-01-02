@@ -13,9 +13,14 @@ mod render;
 
 #[cfg(target_arch = "wasm32")]
 use satz_wit::{PluginError, bindings::*};
-#[cfg(target_arch = "wasm32")]
-use sha2::Digest;
 satz_wit::embed_manifest!();
+
+// A custom section keeps notices accessible without loading them into guest memory.
+#[cfg(target_arch = "wasm32")]
+#[unsafe(link_section = "satz.notices")]
+pub static NOTICES: [u8; include_bytes!(concat!(env!("OUT_DIR"), "/notices.txt")).len()] =
+    *include_bytes!(concat!(env!("OUT_DIR"), "/notices.txt"));
+
 #[cfg(target_arch = "wasm32")]
 struct Merman;
 #[cfg(target_arch = "wasm32")]
@@ -36,25 +41,9 @@ impl Merman {
         let Input::Compose(code_block) = call.input else {
             return Err("code block required".into());
         };
-        let mut resources = Vec::new();
-        for resource in call.resources.ok_or("missing fonts")? {
-            if sha2::Sha256::digest(&resource.bytes)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-                != resource.digest
-            {
-                return Err("resource digest mismatch".into());
-            }
-            resources.push((resource.path, resource.bytes));
-        }
-        let (format, bytes) = render::render(
-            &code_block.source,
-            code_block.format.as_deref(),
-            &settings,
-            resources,
-        )
-        .map_err(|(code, message)| PluginError::Coded(code, message))?;
+        let (format, bytes) =
+            render::render(&code_block.source, code_block.format.as_deref(), &settings)
+                .map_err(|(code, message)| PluginError::Coded(code, message))?;
         let format = match format.as_str() {
             "svg" => ImageFormat::Svg,
             "png" => ImageFormat::Png,
@@ -66,7 +55,7 @@ impl Merman {
                 bytes,
                 format,
             })),
-            used_resources: vec![core::FONT_REGULAR.into(), core::FONT_BOLD.into()],
+            used_resources: Vec::new(),
         })
     }
 }

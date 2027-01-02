@@ -18,8 +18,6 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Already in the Wasm tree through Merman; digests the returned image.
-sha2 = "0.11.1"
 satz-wit = "0.2"
 # The guest checks its own output (src/validate). Streaming XML reader with no
 # DTD processing or entity expansion; cssparser tokenizes CSS escapes correctly.
@@ -35,7 +33,7 @@ png = "=0.18.1"
 # experimental-system-font-query, system-clock, system-random,
 # system-timezone, system-timing, math.
 merman = { version = "=0.10.0-alpha.1", default-features = false, features = ["svg", "all-diagrams", "layout-cytoscape", "layout-elk"] }
-# Fonts are loaded from the supplied resource bytes only: no system-fonts,
+# Fonts are loaded from the embedded bytes only: no system-fonts,
 # memmap-fonts or raster-images features.
 usvg = { version = "=0.51.0", default-features = false, features = ["fontdb"] }
 resvg = { version = "=0.51.0", default-features = false, features = ["fontdb"] }
@@ -61,6 +59,9 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.fdeflate]
 opt-level = 3
+
+[dev-dependencies]
+sha2 = "0.11.1"
 
 [build-dependencies]
 satz-wit = { version = "0.2", default-features = false, features = ["build"] }

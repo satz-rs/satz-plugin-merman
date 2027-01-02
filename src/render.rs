@@ -1,7 +1,7 @@
 //! MermanRenderer, FontMeasurer and Rasterizer (Wasm only).
 //!
 //! Merman renders SVG with HTML labels off and text measured against the two
-//! supplied Noto Sans fonts. For PNG the guest checks actual SVG or renderer
+//! embedded Noto Sans fonts. For PNG the guest checks actual SVG or renderer
 //! layout viewport geometry before any pixel buffer exists, then rasterizes with
 //! usvg/resvg/tiny-skia using a font database built from the same bytes and
 //! an image resolver that refuses every `href`.
@@ -19,7 +19,7 @@ use merman::{
 };
 use skrifa::Font;
 
-use crate::core::{self, FONT_BOLD, FONT_REGULAR, INPUT, Settings, UNSUPPORTED_FAMILY};
+use crate::core::{self, INPUT, Settings, UNSUPPORTED_FAMILY};
 
 /// A guest error: WIT diagnostic code and message.
 pub type GuestError = (&'static str, String);
@@ -201,33 +201,33 @@ fn encode_png(pixmap: &tiny_skia::Pixmap) -> Result<Vec<u8>, png::EncodingError>
     Ok(out)
 }
 
-/// Merman's `TextMeasurer` over the supplied fonts only: glyph advances
+/// Merman's `TextMeasurer` over the embedded fonts only: glyph advances
 /// from the font tables, no shaping, no system fonts.
 struct FontMeasurer {
     regular: Font,
     bold: Font,
 }
 
-// Share the two buffers supplied by the host between measurement and rasterization.
+// The Arc owns a slice reference. Both renderers borrow the same static font bytes.
 type FontBytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
 impl FontMeasurer {
     fn new(regular: &FontBytes, bold: &FontBytes) -> Result<Self, GuestError> {
-        let parse = |bytes: &FontBytes, path: &str| {
+        let parse = |bytes: &FontBytes, face: &str| {
             Font::new(Arc::clone(bytes), 0)
                 .filter(|f| f.metrics().h_line().is_some() && f.charmap().has_unicode())
                 .ok_or_else(|| {
                     (
                         INPUT,
                         format!(
-                            "font resource {path} lacks usable font metrics or Unicode mappings"
+                            "embedded {face} font lacks usable font metrics or Unicode mappings"
                         ),
                     )
                 })
         };
         Ok(Self {
-            regular: parse(regular, FONT_REGULAR)?,
-            bold: parse(bold, FONT_BOLD)?,
+            regular: parse(regular, "regular")?,
+            bold: parse(bold, "bold")?,
         })
     }
 
@@ -306,12 +306,10 @@ pub fn render(
     source: &str,
     format: Option<&str>,
     settings: &Settings,
-    resources: Vec<(String, Vec<u8>)>,
 ) -> Result<(String, Vec<u8>), GuestError> {
     let format = format.unwrap_or(&settings.format);
-    let (regular, bold) = core::fonts(resources).map_err(|e| (INPUT, e))?;
-    let regular: FontBytes = Arc::new(regular);
-    let bold: FontBytes = Arc::new(bold);
+    let regular: FontBytes = Arc::new(core::REGULAR);
+    let bold: FontBytes = Arc::new(core::BOLD);
     let measurer = FontMeasurer::new(&regular, &bold)?;
 
     let (svg, viewport) = render_svg(source, settings, measurer, format == "png")?;
