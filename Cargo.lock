@@ -1249,7 +1249,7 @@ checksum = "04d056b875a9d2e6cb9a61d127afee9ac5999b9f87bcb32079d1318e505be714"
 
 [[package]]
 name = "satz-plugin-merman"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cssparser 0.37.0",
  "merman",
